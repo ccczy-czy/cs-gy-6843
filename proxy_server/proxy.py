@@ -85,6 +85,11 @@ def forward_and_cache_response(sockf, fileCachePath, clisockf):
         # This is an inefficient,  single-threaded proxy!
         headers.append(('Connection', 'close'))
         # Fill in start.
+        clisockf.write(f"{statusLine}\r\n".encode())
+        for name, value in headers:
+            clisockf.write(f"{name}: {value}\r\n".encode())
+        clisockf.write(b"\r\n")
+        clisockf.write(interruptible_read(sockf))
         # Fill in end.
     except Exception as e:
         print(e)
@@ -104,6 +109,11 @@ def forward_request(sockf, requestUri, hostn, origRequestLine, origHeaders):
     headers.append(('Host', hostn))
     # Send request to the server
     # Fill in start.
+    method, _, version = origRequestLine.split()
+    sockf.write(f"{method} {requestUri} {version}\r\n".encode())
+    for name, value in headers:
+        sockf.write(f"{name}: {value}\r\n".encode())
+    sockf.write(b"\r\n")
     # Fill in end.
 
 def proxyServer(port):
@@ -113,6 +123,8 @@ def proxyServer(port):
     tcpSerSock = socket(AF_INET, SOCK_STREAM)
 
     # Fill in start.
+    tcpSerSock.bind(('', port))
+    tcpSerSock.listen(128)
     # Fill in end.
 
     tcpCliSock = None
@@ -160,13 +172,21 @@ def proxyServer(port):
                     print('Read from cache')
                 else:
                     # Create a socket on the ProxyServer
-                    c = # Fill in start.             # Fill in end.
+                    #c = # Fill in start.             # Fill in end.
+                    c = socket(AF_INET, SOCK_STREAM)
                     hostn = filename.partition('/')[0]
                     print(f'hostn: {hostn}')
 
                     try:
                         # Connect to the socket
                         # Fill in start.
+                        if ":" in hostn:
+                            hostname, port_num = hostn.split(":", 1)
+                            port_num = int(port_num)
+                        else:
+                            hostname = hostn
+                            port_num = 80
+                        c.connect((hostname, port_num))
                         # Fill in end.
 
                         # Create a temporary file on this socket and ask port 80 for the file requested by the client
@@ -185,6 +205,8 @@ def proxyServer(port):
 
     # Close the server socket and client socket
     # Fill in start.
+    tcpSerSock.close()
+    tcpCliSock.close()
     # Fill in end.
     sys.exit()
 
