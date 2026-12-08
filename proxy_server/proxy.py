@@ -85,11 +85,24 @@ def forward_and_cache_response(sockf, fileCachePath, clisockf):
         # This is an inefficient,  single-threaded proxy!
         headers.append(('Connection', 'close'))
         # Fill in start.
+
+        # Write status line and headers to client socket
         clisockf.write(f"{statusLine}\r\n".encode())
         for name, value in headers:
             clisockf.write(f"{name}: {value}\r\n".encode())
         clisockf.write(b"\r\n")
-        clisockf.write(interruptible_read(sockf))
+
+        # Write response body into client
+        body = interruptible_read(sockf)
+        clisockf.write(body)
+
+        if cachef is not None:
+            cachef.write(f"{statusLine}\r\n".encode())
+            for name, value in headers:
+                cachef.write(f"{name}: {value}\r\n".encode())
+            cachef.write(b"\r\n")
+            cachef.write(body)
+
         # Fill in end.
     except Exception as e:
         print(e)
@@ -103,17 +116,25 @@ def forward_and_cache_response(sockf, fileCachePath, clisockf):
 # hostn: The Host header value to include in the forwarded request
 # origRequestLine: The Request Line from the original client request
 # origHeaders: The HTTP headers from the original client request
-def forward_request(sockf, requestUri, hostn, origRequestLine, origHeaders):
+def forward_request(sockf, requestUri, hostn, origRequestLine, origHeaders, additionalBody):
     # Filter out the original Host header and replace it with our own
     headers = [h for h in origHeaders if h[0] != 'Host']
     headers.append(('Host', hostn))
     # Send request to the server
     # Fill in start.
+
+    # Extract request method & version
     method, _, version = origRequestLine.split()
+
+    # Write rewritten request line and headers to the server socket
     sockf.write(f"{method} {requestUri} {version}\r\n".encode())
     for name, value in headers:
         sockf.write(f"{name}: {value}\r\n".encode())
     sockf.write(b"\r\n")
+
+    # Write additional body (if any) into server socket
+    if additionalBody:
+        sockf.write(additionalBody)
     # Fill in end.
 
 def proxyServer(port):
@@ -139,6 +160,14 @@ def proxyServer(port):
 
             # Read and parse request from client
             requestLine, requestHeaders = parse_http_headers(cliSock_f)
+
+            # Extract request body (if any)
+            additionalBody = None
+            for name, value in requestHeaders:
+                if name == "Content-Length":
+                    additionalBody = interruptible_read(cliSock_f, int(value))
+                    break
+            
             print(requestLine)
 
             if len(requestLine) == 0:
@@ -159,8 +188,14 @@ def proxyServer(port):
             if len(filename) > 0:
                 # Compute the path to the cache file from the request URI
                 # Change for Part Three
-                fileCachePath = None
-                cached = False
+                method = requestLine.split()[0]
+                if method == "GET":
+                    filename = filename.rstrip("/")
+                    fileCachePath = os.path.join(cacheDir, filename)
+                    cached = os.path.isfile(fileCachePath)
+                else: 
+                    fileCachePath = None
+                    cached = False
                 
                 print(f'fileCachePath: {fileCachePath}')
 
@@ -168,6 +203,8 @@ def proxyServer(port):
                 if fileCachePath is not None and cached:
                     # Read response from cache and transmit to client
                     # Fill in start.
+                    with open(fileCachePath, 'rb') as f:
+                        cliSock_f.write(f.read())
                     # Fill in end.
                     print('Read from cache')
                 else:
@@ -191,7 +228,7 @@ def proxyServer(port):
 
                         # Create a temporary file on this socket and ask port 80 for the file requested by the client
                         fileobj = c.makefile('rwb', 0)
-                        forward_request(fileobj, f'/{filename.partition("/")[2]}', hostn, requestLine, requestHeaders)
+                        forward_request(fileobj, f'/{filename.partition("/")[2]}', hostn, requestLine, requestHeaders, additionalBody)
 
                         # Read the response from the server, cache, and forward it to client
                         forward_and_cache_response(fileobj, fileCachePath, cliSock_f)
