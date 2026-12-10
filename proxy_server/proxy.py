@@ -118,8 +118,9 @@ def forward_and_cache_response(sockf, fileCachePath, clisockf):
 # origHeaders: The HTTP headers from the original client request
 def forward_request(sockf, requestUri, hostn, origRequestLine, origHeaders, additionalBody):
     # Filter out the original Host header and replace it with our own
-    headers = [h for h in origHeaders if h[0] != 'Host']
+    headers = [h for h in origHeaders if h[0] != "Host" and h[0] != "Connection"]
     headers.append(('Host', hostn))
+    headers.append(("Connection", "close"))
     # Send request to the server
     # Fill in start.
 
